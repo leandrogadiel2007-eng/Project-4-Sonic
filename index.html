@@ -266,33 +266,152 @@ function sonicController(model){
  const dodge=pose(.5,-.3,.6,-.7,-.7,-.6,.4,.35,.9,.25);
  const attack=pose(.6,.25,-.55,-.9,-.5,.8,-.55,1.2,-.25,.22);
  
- // Frontiers-inspired key poses, each authored for the existing Sonic rig.
- function strike(side,kick=false){const p=pose(.36,.12,-.23,-.3,-.5,-.6,-.6,.7,.7,.22),other=side==='L'?'R':'L';const sign=side==='L'?1:-1;
- if(kick){p['Thigh_'+side]=V(sign*.12,.16,1);p['Calf_'+side]=V(0,.04,1);p['Foot_'+side]=-.9;p['UpperArm_'+side]=V(sign*.5,-.3,-1);p['ForeArm_'+side]=V(sign*.2,-.2,-1);p['UpperArm_'+other]=V(-sign*.45,-.2,.6);}
- else{p['UpperArm_'+side]=V(sign*.08,-.15,1);p['ForeArm_'+side]=V(0,-.05,1);p['UpperArm_'+other]=V(-sign*.25,-.45,-.7);p['ForeArm_'+other]=V(0,.3,.7);}
- return p;}
- const jabL=strike('L'),jabR=strike('R'),kickL=strike('L',true),kickR=strike('R',true);
- const charge=pose(.38,.4,.4,-.55,-.55,.4,.4,1.2,1.2,.23);
- const cast=pose(-.08,.25,.25,-.25,-.25,1,1,1.4,1.4,.45);
- const slam=pose(.18,-.12,-.12,-.1,-.1,-.65,-.65,-.5,-.5,.2);
- const recoil=pose(-.28,.45,-.28,-.6,-.35,.7,-.7,1.4,.5,.30);
- const windKick=pose(.24,.65,-.25,-1.4,-.35,-.7,.55,.7,1.2,.28);
- const punchWind=pose(.15,.32,-.24,-.5,-.4,-.85,.6,1.1,.85,.25);
- const blast=pose(-.18,.28,-.28,-.4,-.5,1.6,1.1,2.0,1.7,.48);
- const aerialKick=pose(.2,.9,-.8,-1.25,-.15,-.75,.3,1.0,.75,.42);
- const brakeAttack=pose(-.38,.58,.32,-.45,-.68,.45,.4,.8,.75,.38);
- const newStates={
- combo:[1.05,[idle,punchWind,jabL,recoil,jabR,windKick,kickR,land,idle],[0,.13,.27,.36,.50,.61,.73,.88,1]],
- boom:[1.25,[idle,rise,windKick,kickL,aerialKick,kickR,kickL,recoil,fall,idle],[0,.11,.23,.32,.41,.52,.64,.75,.88,1]],
- wild:[1.2,[idle,charge,powerRun(0),powerRun(Math.PI),jabL,powerRun(0),kickR,brakeAttack,idle],[0,.10,.22,.35,.46,.58,.72,.88,1]],
- shot:[1.45,[idle,rise,charge,blast,recoil,blast,blast,fall,idle],[0,.12,.25,.38,.46,.58,.70,.88,1]],
- cyclone:[1.35,[idle,windKick,kickL,aerialKick,kickR,kickL,kickR,fall,idle],[0,.14,.28,.39,.49,.61,.72,.88,1]],
- loop:[1.2,[idle,rise,tuck,windKick,kickR,kickR,land,idle],[0,.13,.29,.43,.55,.67,.88,1]],
- cross:[1.4,[idle,windKick,kickR,recoil,kickL,aerialKick,kickR,land,idle],[0,.12,.27,.37,.49,.57,.70,.88,1]],
- stomp:[1.05,[idle,rise,tuck,tuck,slam,slam,land,idle],[0,.13,.31,.46,.60,.71,.80,1]],
- cyloop:[1.5,[idle,charge,...Array.from({length:13},(_,i)=>powerRun(i*Math.PI/3)),brakeAttack,idle]]
-};
-const states={...newStates,idle:[1.8,[idle,pose(.05,.03,-.03,-.08,-.04,-.09,-.09,.18,.18,.2),idle]],walk:[.78,Array.from({length:9},(_,i)=>walk(i*Math.PI/4))],run:[.34,Array.from({length:17},(_,i)=>run(i*Math.PI/8))],sprint:[.24,Array.from({length:17},(_,i)=>powerRun(i*Math.PI/8))],brake:[.28,[brake,idle]],jump:[.25,[land,rise,tuck]],air:[.55,[tuck,rise,fall]],fall:[.4,[fall,fall]],land:[.18,[land,idle]],homing:[.85,[idle,rise,tuck,tuck,attack,recoil,land,idle],[0,.10,.21,.46,.57,.69,.86,1]],spin:[.85,[idle,charge,tuck,tuck,tuck,brakeAttack,idle],[0,.12,.22,.48,.70,.86,1]],boost:[.85,[idle,charge,...Array.from({length:13},(_,i)=>powerRun(i*Math.PI/3)),brakeAttack,idle]],guard:[.85,[idle,charge,guard,guard,recoil,idle],[0,.08,.18,.72,.86,1]],dodge:[.85,[idle,charge,dodge,tuck,land,idle],[0,.10,.25,.51,.78,1]],hit:[.35,[idle,fall,idle]],defeat:[.8,[idle,land,tuck]]};
+ // Original combat choreography. Every skill has its own authored timeline.
+ // Each frame defines torso lean, two thighs, two calves, two upper arms,
+ // two forearms and shoulder spread; optional overrides are world-space limb directions.
+ function combatFrame(t,angles,overrides={},twist=0,bank=0){
+  const p=pose(...angles);
+  for(const [name,value] of Object.entries(overrides))p[name]=Array.isArray(value)?V(...value):value;
+  if(bank){p.Spine=V(bank*.5,1,angles[0]*.55);p.Spine1=V(bank,1,angles[0]);p.Neck=V(-bank*.3,1,-angles[0]*.2);}
+  p.twist=twist;return {t,p};
+ }
+ const F=combatFrame;
+ function originalClip(seconds,frames){return [seconds,frames.map(f=>f.p),frames.map(f=>f.t)];}
+ const combatClips={
+ homing:originalClip(.85,[
+ F(0,[.08,.12,-.15,-.20,-.17,-.18,-.22,.22,.15,.20]),
+ F(.10,[.68,.75,.55,-1.4,-1.2,.3,.52,1.1,1.4,.19]),
+ F(.24,[.8,1.65,1.5,-2.7,-2.5,1.1,1.1,1.6,1.6,.12],{Thigh_L:[.08,.28,1],Thigh_R:[-.08,.25,1],Calf_L:[0,.65,-1],Calf_R:[0,.65,-1],Foot_L:.8,Foot_R:.8}),
+ F(.43,[.55,1.5,1.4,-2.4,-2.3,.85,.85,1.6,1.6,.13],{Thigh_L:[.07,.35,1],Thigh_R:[-.07,.30,1],Calf_L:[0,.75,-1],Calf_R:[0,.7,-1]}),
+ F(.57,[.72,-.24,.82,-.35,-1.5,1.25,-.9,1.8,.1,.24],{UpperArm_L:[.15,-.08,1],ForeArm_L:[.02,0,1]},-.22),
+ F(.70,[-.30,.52,-.42,-.8,-.4,.75,.65,.9,.85,.54],{},.12),
+ F(.87,[.60,.8,.75,-1.3,-1.2,-.35,.1,.7,.55,.25]),
+ F(1,[.06,.12,-.1,-.13,-.2,-.1,-.2,.2,.3,.22])]),
+ spin:originalClip(.85,[
+ F(0,[.16,.25,-.20,-.35,-.23,-.22,-.14,.32,.30,.18]),
+ F(.13,[.92,1.0,1.05,-1.9,-2.0,.85,.80,1.8,1.7,.15]),
+ F(.25,[1.1,2.0,2.0,-2.5,-2.5,1.5,1.5,2.0,2.0,.10],{Thigh_L:[.09,.6,1],Thigh_R:[-.09,.6,1],Calf_L:[0,.6,-1],Calf_R:[0,.6,-1],Foot_L:.95,Foot_R:.95}),
+ F(.45,[1.15,2.0,1.95,-2.6,-2.5,1.5,1.4,2,2,.10],{Thigh_L:[.08,.65,1],Thigh_R:[-.08,.6,1],Calf_L:[0,.7,-1],Calf_R:[0,.7,-1]}),
+ F(.70,[.9,1.7,1.6,-2.1,-2.2,1.2,1.2,1.8,1.8,.12],{Thigh_L:[.08,.4,1],Thigh_R:[-.08,.4,1]}),
+ F(.84,[-.48,.68,.35,-.8,-.4,.65,.30,.85,.5,.40],{Foot_L:-.30,Foot_R:.35},.14),
+ F(1,[.12,.25,-.25,-.26,-.24,-.3,-.16,.2,.35,.21])]),
+ boost:originalClip(.85,[
+ F(0,[.26,.25,-.45,-.50,-.8,-.5,-.4,.35,.25,.18]),
+ F(.11,[1.05,.8,-.95,-1.25,-.15,-1.5,-1.3,-1.1,-1.2,.13],{UpperArm_L:[.16,-.22,-1],UpperArm_R:[-.15,-.2,-1]}),
+ F(.23,[1.22,-.80,1.1,-1.2,-.08,-1.7,-1.6,-1.4,-1.4,.12],{Foot_L:.65,Foot_R:-.25},-.10),
+ F(.34,[1.15,1.1,-.80,-.08,-1.2,-1.6,-1.7,-1.3,-1.4,.12],{Foot_L:-.25,Foot_R:.65},.10),
+ F(.46,[1.25,-.90,1.15,-1.3,-.06,-1.7,-1.8,-1.4,-1.5,.10],{Foot_L:.65,Foot_R:-.2},-.10),
+ F(.58,[1.2,1.18,-.88,-.06,-1.26,-1.7,-1.8,-1.4,-1.5,.12],{Foot_L:-.2,Foot_R:.65},.10),
+ F(.70,[.98,-.82,.95,-1.05,-.1,-1.6,-1.4,-1.2,-1.2,.13]),
+ F(.87,[-.30,.6,.34,-.45,-.55,.55,.42,.4,.45,.38]),
+ F(1,[.20,.26,-.28,-.3,-.4,-.25,-.32,.3,.25,.20])]),
+ guard:originalClip(.85,[
+ F(0,[.05,.15,-.18,-.22,-.25,-.08,-.10,.25,.28,.22]),
+ F(.08,[.32,.4,.25,-.6,-.4,.85,.65,2.1,2,.24]),
+ F(.18,[.20,.44,.26,-.62,-.45,.9,.8,2,2,.22],{UpperArm_L:[.15,-.22,.9],UpperArm_R:[-.15,-.25,.9],ForeArm_L:[-.45,.85,.2],ForeArm_R:[.45,.85,.2]},-.08),
+ F(.43,[.26,.49,.28,-.7,-.5,.86,.82,2.1,1.9,.20],{ForeArm_L:[-.50,.88,.18],ForeArm_R:[.50,.88,.18]},-.05),
+ F(.70,[.18,.42,.23,-.6,-.44,.8,.75,1.9,1.9,.21],{ForeArm_L:[-.4,.8,.25],ForeArm_R:[.4,.8,.25]}),
+ F(.86,[-.1,.22,-.05,-.22,-.34,.4,.35,.7,.8,.31]),
+ F(1,[.03,.14,-.12,-.18,-.16,-.12,-.14,.26,.28,.22])]),
+ dodge:originalClip(.85,[
+ F(0,[.12,.2,-.1,-.22,-.2,-.22,-.08,.25,.28,.20]),
+ F(.10,[.50,.55,.72,-1.0,-1.3,-.35,.65,.75,.8,.37],{},.18,.26),
+ F(.27,[.43,-.8,.65,-.45,-1.1,-1.3,.65,-.25,1.4,.40],{Thigh_L:[.68,-.45,-.25],Thigh_R:[-.3,-.6,.7]},.4,.52),
+ F(.48,[.34,.55,-.62,-.9,-.42,.65,-.95,1.3,-.1,.42],{Thigh_R:[-.7,-.45,-.25]},-.32,-.42),
+ F(.68,[.60,.75,.5,-1.35,-.85,-.30,.25,.7,.55,.32],{},-.15,-.22),
+ F(.86,[-.24,.48,.22,-.6,-.42,.55,.4,.65,.4,.34]),
+ F(1,[.08,.14,-.12,-.18,-.20,-.2,-.12,.26,.28,.22])]),
+ combo:originalClip(1.05,[
+ F(0,[.08,.23,-.20,-.28,-.25,.1,-.4,.9,.8,.23]),
+ F(.12,[.16,.40,-.28,-.54,-.35,-.9,.65,1.25,1.45,.26],{},-.55),
+ F(.28,[.56,.45,-.44,-.55,-.25,1.3,-.9,1.8,.7,.22],{UpperArm_L:[.12,-.05,1],ForeArm_L:[0,.03,1]},.45),
+ F(.38,[.06,.38,-.2,-.46,-.32,-.4,-.8,1.4,1.3,.23],{},.45),
+ F(.50,[.53,-.38,.47,-.28,-.50,-.95,1.4,.7,1.8,.23],{UpperArm_R:[-.12,-.03,1],ForeArm_R:[0,.04,1]},-.5),
+ F(.63,[.22,-.18,.9,-.40,-1.6,.4,-.6,.8,.6,.34],{},.35),
+ F(.75,[.12,-.38,1.2,-.35,.08,.9,-.85,.8,.15,.40],{Thigh_R:[-.1,.18,1],Calf_R:[0,.12,1],Foot_R:-.7},-.48),
+ F(.89,[.45,.72,.52,-1.0,-.83,-.25,-.13,.5,.6,.28]),
+ F(1,[.08,.2,-.2,-.24,-.25,.05,-.1,.5,.45,.21])]),
+ boom:originalClip(1.25,[
+ F(0,[.04,.18,-.18,-.2,-.2,-.15,-.25,.25,.25,.23]),
+ F(.12,[.32,.85,-.35,-1.3,-.5,-.65,.60,.45,1.15,.45]),
+ F(.26,[-.22,1.2,-.4,-.18,-.4,-1.25,.55,.1,1.3,.50],{Thigh_L:[.12,.65,1],Calf_L:[0,.38,1],Foot_L:-.45},.3),
+ F(.38,[.08,-.45,1.4,-.4,-.2,.65,-1.25,1.3,.1,.48],{Thigh_R:[-.14,.75,1],Calf_R:[0,.4,1],Foot_R:-.6},-.3),
+ F(.51,[-.2,1.45,-.5,-.08,-.5,-1.2,.65,.2,1.1,.50],{Thigh_L:[.14,.5,1],Calf_L:[0,.28,1],Foot_L:-.65},.35),
+ F(.64,[-.14,-.55,1.35,-.48,-.10,.7,-1.2,1.1,.2,.50],{Thigh_R:[-.15,.6,1],Calf_R:[0,.32,1],Foot_R:-.65},-.35),
+ F(.78,[.24,.62,.54,-1,-1,.25,.3,.7,.7,.45]),
+ F(.91,[.51,.74,.7,-1.1,-1.1,-.15,-.15,.5,.5,.28]),
+ F(1,[.05,.12,-.15,-.20,-.22,-.18,-.21,.24,.27,.21])]),
+ wild:originalClip(1.2,[
+ F(0,[.18,.25,-.24,-.32,-.34,-.32,-.32,.32,.32,.20]),
+ F(.10,[.96,1.05,-.85,-1.2,-.18,-1.5,-1.4,-1,-1,.14],{},.1,.25),
+ F(.24,[.82,-.70,.90,-.95,-.18,1.4,-1.25,1.9,-.4,.22],{UpperArm_L:[.1,-.1,1],ForeArm_L:[0,0,1]},.55,.3),
+ F(.37,[1.03,.95,-.70,-.12,-1.22,-1.4,-1.4,-1.0,-1.1,.14],{},-.1,-.32),
+ F(.49,[.8,.5,-.32,-.32,-.57,-1.25,1.4,-.4,1.7,.25],{UpperArm_R:[-.12,-.04,1],ForeArm_R:[0,0,1]},-.55,-.30),
+ F(.62,[.84,-.85,1,-1.1,-.15,-1.5,-1.4,-1,-1,.16],{},.2,.25),
+ F(.75,[.25,.9,-.5,-.15,-.5,-.8,.65,.05,.9,.41],{Thigh_L:[.12,.25,1],Calf_L:[0,.05,1],Foot_L:-.55},.38,.18),
+ F(.89,[-.28,.7,.45,-.6,-.7,.55,.4,.5,.5,.36]),
+ F(1,[.10,.2,-.2,-.22,-.25,-.22,-.25,.30,.25,.2])]),
+ shot:originalClip(1.45,[
+ F(0,[.04,.10,-.12,-.2,-.15,-.18,-.18,.2,.2,.25]),
+ F(.12,[.12,.85,-.45,-1.25,-.6,.1,.2,.65,.75,.42]),
+ F(.25,[-.08,.6,.5,-.9,-.8,.75,.75,1.6,1.6,.40],{UpperArm_L:[.65,-.15,.55],UpperArm_R:[-.65,-.15,.55],ForeArm_L:[-.65,.5,.5],ForeArm_R:[.65,.5,.5]}),
+ F(.40,[-.32,.4,-.3,-.62,-.45,1.6,1.6,2,2,.24],{UpperArm_L:[.2,.03,1],UpperArm_R:[-.2,.03,1],ForeArm_L:[.1,.03,1],ForeArm_R:[-.1,.03,1]}),
+ F(.48,[.08,.65,.52,-1.0,-.9,.65,.65,1.45,1.45,.37]),
+ F(.58,[-.28,.42,-.33,-.6,-.5,1.6,.7,2,1.4,.30],{ForeArm_L:[0,.02,1]},.25),
+ F(.68,[-.3,-.35,.45,-.48,-.6,.72,1.65,1.4,2,.30],{ForeArm_R:[0,.02,1]},-.25),
+ F(.81,[.12,.42,.28,-.6,-.5,.3,.3,.45,.45,.55]),
+ F(.92,[.52,.75,.65,-1.2,-1.1,-.12,-.12,.6,.6,.26]),
+ F(1,[.05,.14,-.16,-.2,-.22,-.14,-.15,.25,.24,.21])]),
+ cyclone:originalClip(1.35,[
+ F(0,[.08,.18,-.2,-.2,-.3,-.2,-.2,.25,.28,.25]),
+ F(.12,[.48,.8,-.4,-1.35,-.55,.55,-.65,1.25,.4,.47],{},-.5,.28),
+ F(.27,[.06,1.1,-.6,-.1,-.55,-.85,.7,.25,.95,.65],{Thigh_L:[1,.1,.25],Calf_L:[1,.02,.2],Foot_L:-.55,UpperArm_R:[-.8,-.1,.4]},.6,.22),
+ F(.43,[.16,-.62,1.15,-.48,-.08,.7,-.8,.9,.25,.67],{Thigh_R:[-1,.15,.25],Calf_R:[-1,.02,.2],Foot_R:-.55},-.6,-.22),
+ F(.58,[.08,1.15,-.62,-.08,-.55,-.88,.75,.25,.95,.65],{Thigh_L:[1,.15,.3],Calf_L:[1,.02,.25],Foot_L:-.55},.6,.22),
+ F(.73,[.12,-.6,1.1,-.55,-.1,.72,-.85,.95,.25,.65],{Thigh_R:[-1,.12,.3],Calf_R:[-1,.02,.25],Foot_R:-.55},-.6,-.20),
+ F(.86,[.38,.78,.62,-1.3,-1.0,-.2,.1,.55,.65,.35]),
+ F(1,[.10,.15,-.14,-.20,-.22,-.2,-.14,.24,.28,.23])]),
+ loop:originalClip(1.2,[
+ F(0,[.08,.18,-.22,-.25,-.25,-.2,-.18,.25,.25,.22]),
+ F(.13,[.62,.78,.45,-1.4,-1.0,-.5,-.6,.45,.5,.28]),
+ F(.30,[.9,1.7,1.4,-2.4,-2.1,.9,.9,1.6,1.6,.14],{Thigh_L:[.08,.3,1],Thigh_R:[-.08,.25,1],Calf_L:[0,.7,-1],Calf_R:[0,.6,-1]}),
+ F(.43,[-.34,.5,1.25,-.7,-1.65,.8,-.8,1.3,.4,.4],{},-.45),
+ F(.55,[-.18,-.4,1.5,-.4,.05,.8,-1.1,.65,.1,.42],{Thigh_R:[-.14,.65,1],Calf_R:[0,.32,1],Foot_R:-.65},-.55),
+ F(.69,[.16,.36,.95,-.55,-.28,.5,-.5,.7,.35,.40],{Thigh_R:[-.1,.15,1],Calf_R:[0,.1,1]},-.2),
+ F(.85,[.62,.80,.68,-1.2,-1.1,-.18,-.25,.65,.7,.28]),
+ F(1,[.04,.16,-.2,-.23,-.25,-.17,-.2,.25,.28,.2])]),
+ cross:originalClip(1.4,[
+ F(0,[.08,.22,-.22,-.28,-.28,-.18,-.2,.30,.30,.24]),
+ F(.12,[.24,-.30,.82,-.4,-1.4,.6,-.7,1.2,.5,.4],{},-.6),
+ F(.29,[.14,-.35,1.25,-.38,.10,.8,-.9,.95,.2,.48],{Thigh_R:[.65,.35,1],Calf_R:[.55,.10,1],Foot_R:-.7},.65),
+ F(.40,[.35,.75,.45,-1.25,-.7,-.4,.55,.7,1.0,.38],{},.35),
+ F(.52,[.14,1.35,-.35,.10,-.38,-.95,.8,.15,.95,.48],{Thigh_L:[-.65,.35,1],Calf_L:[-.55,.1,1],Foot_L:-.7},-.65),
+ F(.65,[.25,.55,.62,-.85,-1.0,.4,.35,.7,.65,.42],{},-.28),
+ F(.77,[.15,.9,.85,-.12,-.1,-.65,-.6,.3,.3,.50],{Thigh_L:[-.28,.28,1],Thigh_R:[.28,.28,1],Calf_L:[-.2,.1,1],Calf_R:[.2,.1,1]},.15),
+ F(.90,[.48,.70,.66,-1.1,-1.0,-.15,-.2,.6,.55,.26]),
+ F(1,[.05,.15,-.16,-.22,-.24,-.17,-.18,.25,.25,.21])]),
+ stomp:originalClip(1.05,[
+ F(0,[.08,.18,-.20,-.22,-.23,-.18,-.18,.25,.25,.22]),
+ F(.13,[.44,.68,.7,-1.2,-1.25,-.55,-.6,.35,.32,.28]),
+ F(.30,[-.12,1.25,1.15,-1.95,-1.85,.65,.65,1.4,1.4,.22],{Thigh_L:[.1,.15,1],Thigh_R:[-.1,.15,1],Calf_L:[0,.15,-1],Calf_R:[0,.15,-1]}),
+ F(.46,[.40,1.45,1.4,-2.15,-2.1,.85,.85,1.8,1.8,.15]),
+ F(.59,[.16,-.08,-.08,-.03,-.03,-1.15,-1.15,-.8,-.8,.16],{Thigh_L:[.05,-1,.04],Thigh_R:[-.05,-1,.04],Calf_L:[0,-1,0],Calf_R:[0,-1,0],Foot_L:.12,Foot_R:.12}),
+ F(.72,[.85,1.0,.95,-1.8,-1.7,.1,.1,.9,.9,.35]),
+ F(.84,[.42,.65,.60,-1.0,-.95,-.16,-.20,.5,.5,.26]),
+ F(1,[.05,.14,-.15,-.18,-.22,-.18,-.2,.25,.25,.22])]),
+ cyloop:originalClip(1.5,[
+ F(0,[.12,.22,-.25,-.28,-.3,-.22,-.25,.25,.25,.24]),
+ F(.10,[.72,.75,-.7,-1.2,-.25,-1.0,-1.4,-.8,-1.1,.28],{},.25,.45),
+ F(.20,[.88,-.65,.9,-.95,-.10,-1.3,-1.5,-.9,-1.2,.24],{},.25,.42),
+ F(.31,[.84,.95,-.7,-.08,-1.0,-1.2,-1.4,-.8,-1.1,.24],{},.28,.42),
+ F(.42,[.90,-.7,.95,-1.05,-.12,-1.4,-1.45,-.95,-1.2,.23],{},.26,.45),
+ F(.53,[.85,.96,-.7,-.12,-1.05,-1.3,-1.5,-.8,-1.2,.25],{},.27,.42),
+ F(.64,[.89,-.72,.97,-1.05,-.1,-1.4,-1.5,-.95,-1.2,.25],{},.26,.43),
+ F(.76,[.80,.9,-.64,-.1,-.95,-1.2,-1.4,-.85,-1.1,.26],{},.28,.4),
+ F(.89,[-.32,.65,.42,-.6,-.5,.5,.65,.65,.5,.42],{},-.2,-.16),
+ F(1,[.06,.18,-.18,-.22,-.23,-.18,-.2,.25,.26,.22])])
+ };
+ const states={...combatClips,idle:[1.8,[idle,pose(.05,.03,-.03,-.08,-.04,-.09,-.09,.18,.18,.2),idle]],walk:[.78,Array.from({length:9},(_,i)=>walk(i*Math.PI/4))],run:[.34,Array.from({length:17},(_,i)=>run(i*Math.PI/8))],sprint:[.24,Array.from({length:17},(_,i)=>powerRun(i*Math.PI/8))],brake:[.28,[brake,idle]],jump:[.25,[land,rise,tuck]],air:[.55,[tuck,rise,fall]],fall:[.4,[fall,fall]],land:[.18,[land,idle]],hit:[.35,[idle,fall,idle]],defeat:[.8,[idle,land,tuck]]};
  const mixer=new T.AnimationMixer(model),actions={};
  for(const [name,[duration,frames,timing]] of Object.entries(states)){
  const times=frames.map((_,i)=>duration*(timing?timing[i]:i/(frames.length-1))),values=new Map(names.map(n=>[n,[]]));
@@ -301,7 +420,7 @@ const states={...newStates,idle:[1.8,[idle,pose(.05,.03,-.03,-.08,-.04,-.09,-.09
  for(const n of names){const b=bones.get(n),child=bones.get(links[n]);const parentQ=b.parent.getWorldQuaternion(new T.Quaternion());let desired;
  if(n.startsWith('Foot')){desired=worldRest.get(n).clone();if(typeof p[n]==='number')desired.premultiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),p[n]));}
  else if(p[n]){const current=child.getWorldPosition(new T.Vector3()).sub(b.getWorldPosition(new T.Vector3())).normalize();const target=p[n];if(current.lengthSq()>.5&&target.lengthSq()>.5)desired=dq.setFromUnitVectors(current,target).clone().multiply(b.getWorldQuaternion(new T.Quaternion()));}
- if(desired){b.quaternion.copy(parentQ.invert().multiply(desired)).normalize();b.updateWorldMatrix(false,true)}
+ if(desired){if(p.twist&&(n==='Spine1'||n==='Neck'))desired.premultiply(new T.Quaternion().setFromAxisAngle(p[n]||up,p.twist*(n==='Spine1'?.7:.25)));b.quaternion.copy(parentQ.invert().multiply(desired)).normalize();b.updateWorldMatrix(false,true)}
  }
  for(const n of names)bones.get(n).quaternion.toArray(values.get(n),values.get(n).length);
  }
@@ -648,7 +767,7 @@ if(acting&&s.mode==='live'){
 }
 const liveMetalState=updateRival(dt,s,sonic.position,velocity,acting,phase,airborne);arenaInfo.textContent=rivalHUD.textContent+' · '+speed.toFixed(0)+' u/s'+(s.mode==='live'&&s.started?' · Adaptación '+Math.round(evidenceMastery()*100)+'% · Bloqueos '+rival.blocked+' · Anticipaciones '+rival.anticipated+(rival.motion?' · Lee: '+rival.motion.forecast:''):'')+(s.phantom?' · PHANTOM RUSH':'');
 if(s.mode==='live'&&s.started&&s.pending&&!s.pending.done&&s.hp>0&&s.metal>0){
- const gap=Math.hypot(sonic.position.x-metal.position.x,sonic.position.z-metal.position.z),ranged=['boom','shot','cross'].includes(s.last),defensive=['guard','dodge'].includes(s.last),hitPhase=s.last==='stomp'?.73:ranged?.60:.43;
+ const gap=Math.hypot(sonic.position.x-metal.position.x,sonic.position.z-metal.position.z),ranged=['boom','shot','cross'].includes(s.last),defensive=['guard','dodge'].includes(s.last),hitPhase=({homing:.53,spin:.32,boost:.23,combo:.28,boom:.38,wild:.24,shot:.40,cyclone:.27,loop:.55,cross:.29,stomp:.72,cyloop:.64})[s.last]??.43;
  if(defensive&&phase>=.5)window.liveCombat.strike(0,'Maniobra defensiva');
  else if(phase>=hitPhase&&(gap<(ranged?28:s.last==='cyloop'?7:4.6))&&(ranged||s.last==='cyloop'||Math.abs(sonic.position.y-metal.position.y)<(s.last==='cyclone'||s.last==='loop'?4:3))){if(rival.guard){rival.blockFlash=.3;rival.blocked++;if(rival.defenseRecord)finishDefense(true);const stat=rival.defendHistory[s.last]??={tries:0,blocks:0};stat.blocks++;window.liveCombat.strike(0,'Black Shield · bloqueo completo, sin daño reflejado');}else {if(liveMetalState==='evade'&&rival.defenseRecord)finishDefense(false);window.liveCombat.strike(liveMetalState==='evade'?.35:1,liveMetalState==='evade'?'Esquiva parcial':liveMetalState==='overheat'?'Impacto durante enfriamiento':'Impacto con blindaje',liveMetalState==='overheat');}}
  else if(phase>=.98){if(liveMetalState==='evade'&&rival.defenseRecord)finishDefense(true);window.liveCombat.strike(0,'Fuera de alcance');}
@@ -661,9 +780,24 @@ sonicAnim.update(dt);metalAnim.update(dt);
 if(sc){sc.play(sState,acting||sState==='defeat'?s.turn:airborne||sState==='land'?jumpToken:0,['walk','run','sprint'].includes(sState)?T.MathUtils.clamp(speed/(sState==='walk'?4:sState==='run'?12:23),.65,1.65):1,acting?s.duration/1000:0);sc.update(dt)}if(mc){mc.play(mState,s.mode==='live'?rival.action?rival.serial:0:acting||mState==='defeat'?s.turn:0);mc.update(dt)}
 const metalBody=metal.getObjectByName('body');if(mState==='overheat'){metalBody.rotation.x=.18+.035*Math.sin(t*.012);metalBody.rotation.z=.025*Math.sin(t*.028);}else if(mState==='overdrive'&&s.mode==='live'){metalBody.rotation.x=rival.dashActive?.13:0;metalBody.rotation.z=rival.dashBank;}else if(mc){metalBody.rotation.x=0;metalBody.rotation.z=0;}
 // Spin and homing use a rotating visual root, independent of the skeleton.
-if(acting&&s.last==='spin')sonic.getObjectByName('body').rotation.x=phase*Math.PI*6;
-else if(sc)sonic.getObjectByName('body').rotation.x=airborne&&jumpTime<.2?-.12:0;sonic.getObjectByName('body').rotation.z=acting||airborne?0:bank;
-const curled=s.hp>0&&(airborne&&!acting&&jumpTime>.09||acting&&['spin','homing'].includes(s.last)&&phase>.12&&phase<.85);sonic.getObjectByName('body').visible=!curled;spinBall.visible=curled;spinBall.position.copy(sonic.position);spinBall.position.y+=1.17;spinBall.rotation.set(t*.018,heading,t*.006);auraS.visible=acting&&sAttack||boosting&&moving&&!acting;auraS.position.copy(sonic.position).add(new T.Vector3(0,1.3,0));auraS.scale.setScalar(1+.25*Math.sin(phase*Math.PI));auraM.visible=s.mode==='lab'&&acting&&enemyState!=='shield';auraM.position.copy(metal.position).add(new T.Vector3(0,1.6,0));
+const sonicBody=sonic.getObjectByName('body');
+ if(sc){
+  // Rotate the actual rig about its curled body's center, not a substitute sphere.
+  let roll=0,lean=0,tilt=0;
+  if(acting){const p=phase,k=s.last;
+   if(k==='spin')roll=Math.PI*6*smooth((p-.22)/.50);
+   else if(k==='homing')roll=Math.PI*2*smooth((p-.22)/.32);
+   else if(k==='loop')roll=Math.PI*2*smooth((p-.15)/.38);
+   else if(k==='boost')lean=.14*Math.sin(Math.PI*p);
+   else if(k==='dodge')tilt=(attackMove?.side||1)*.33*Math.sin(Math.PI*p);
+   else if(k==='cyloop')tilt=(attackMove?.side||1)*.28*Math.sin(Math.PI*p);
+   else if(k==='stomp')lean=.10*Math.sin(Math.PI*p);
+  }
+  sonicBody.rotation.x=roll+lean+(airborne&&!acting&&jumpTime<.2?-.12:0);
+  sonicBody.rotation.z=acting?tilt:airborne?0:bank;
+  sonicBody.position.y=1.10*(1-Math.cos(roll));sonicBody.position.z=-1.10*Math.sin(roll);
+ }else{if(acting&&s.last==='spin')sonicBody.rotation.x=phase*Math.PI*6;sonicBody.rotation.z=acting||airborne?0:bank;}
+ const curled=s.hp>0&&(airborne&&!acting&&jumpTime>.09||!sc&&acting&&['spin','homing'].includes(s.last)&&phase>.12&&phase<.85);sonic.getObjectByName('body').visible=!curled;spinBall.visible=curled;spinBall.position.copy(sonic.position);spinBall.position.y+=1.17;spinBall.rotation.set(t*.018,heading,t*.006);auraS.visible=acting&&sAttack||boosting&&moving&&!acting;auraS.position.copy(sonic.position).add(new T.Vector3(0,1.3,0));auraS.scale.setScalar(1+.25*Math.sin(phase*Math.PI));auraM.visible=s.mode==='lab'&&acting&&enemyState!=='shield';auraM.position.copy(metal.position).add(new T.Vector3(0,1.6,0));
 shield.visible=acting&&(s.mode==='lab'&&enemyState==='shield'||s.last==='guard');shield.position.copy(s.mode==='lab'&&enemyState==='shield'?metal.position:sonic.position).add(new T.Vector3(0,1.45,0));shield.rotation.y=t*.002;
 shock.visible=acting&&(s.last==='stomp'?phase>.65&&phase<.92:phase>.42&&phase<.8);shock.position.copy(sonic.position).lerp(metal.position,.5);shock.position.y=.24;shock.scale.setScalar(1+7*Math.max(0,phase-.42));shock.material.opacity=Math.max(0,1-(phase-.42)/.38);
 
