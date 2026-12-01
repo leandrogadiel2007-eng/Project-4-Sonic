@@ -62,7 +62,7 @@ function reset(){counts=Object.fromEntries(keys.map(k=>[k,0]));history=[];hp=met
 function render(){const ended=hp<=0||metal<=0;const menu=$('arenaMenu');menu.hidden=mode==='lab'||(started&&!ended);$('menuTitle').textContent=ended?(hp===metal?'EMPATE':hp<=0?'METAL SONIC GANA':'SONIC GANA'):'SONIC VS METAL SONIC';$('menuDescription').textContent=ended?'Puedes iniciar otro duelo.':'Prepárate para el duelo. El combate comenzará cuando pulses Jugar.';$('playGame').textContent=ended?'VOLVER A JUGAR':'JUGAR';$('playGame').disabled=!gameReady; $('phantomMeter').value=phantom?4:combo;$('phantomLabel').textContent=phantom?'PHANTOM RUSH · '+phantom+' ataques potenciados':'Phantom Rush · '+combo+'/4'; $('hp1').textContent=hp+' HP';$('hp2').textContent=metal+' HP';$('p1').value=hp;$('p2').value=metal;$('status').textContent=hp<=0||metal<=0?(hp===metal?'Empate':hp<=0?'Metal Sonic gana':'Sonic gana'):mode==='lab'?'Turno '+(turn+1)+' · Elige tu acción':started?'Duelo activo · '+turn+' acciones registradas':'Pulsa Jugar para iniciar el duelo';$('memory').innerHTML=keys.map(k=>{let p=turn?Math.round(counts[k]/turn*100):0;return names[k]+' · '+counts[k]+' / '+turn+' ('+p+'%)<div class="bar"><i style="width:'+p+'%"></i></div>'}).join('');let f=forecast(),p=f.key;$('suggest').textContent=p?'Prueba '+names[advice[p]]+' para variar tu patrón.':'Prueba Homing Attack para iniciar.';$('why').textContent=p?(mode==='lab'?'Metal Sonic predice '+names[p]+' porque aparece '+counts[p]+' de '+turn+' veces. Puede preparar '+counter[p]+'. En empates usa el orden fijo de movimientos.':'Metal Sonic anticipa '+names[p]+' mediante '+f.source+'. Índice de confianza: '+Math.round(f.confidence*100)+'%. Puede preparar '+counter[p]+'. Aciertos previos: '+correctPredictions+' / '+Math.max(0,turn-1)+'.'):'Todavía no hay acciones observadas; Metal Sonic usa un ataque básico.';$('log').innerHTML=history.slice().reverse().map(x=>'<p>'+x+'</p>').join('');document.querySelectorAll('[data-move]').forEach(b=>b.disabled=hp<=0||metal<=0||mode==='live'&&!started)}
 window.liveCombat={
  start(){if(gameReady&&mode==='live'&&!started&&hp>0&&metal>0){started=true;render();}},
- strike(mult=1,reason='Impacto',cooling=false){if(mode!=='live'||!pending||pending.done)return;pending.done=true;const armor=armorMultiplier(pending.key,cooling);const damage=Math.max(0,Math.round(pending.damage*mult*armor));if(damage>0)observedHits[pending.key]=(observedHits[pending.key]||0)+1;metal=Math.max(0,metal-damage);if(damage>0&&pending.key!=='guard'&&pending.key!=='dodge'&&!empowered){combo++;if(combo>=4){phantom=3;combo=0;}}else if(!damage)combo=0;history.push(names[pending.key]+' · '+reason+' · '+damage+' HP a Metal');render();},
+ strike(mult=1,reason='Impacto',cooling=false){if(mode!=='live'||!pending||pending.done)return;pending.done=true;const armor=armorMultiplier(pending.key,cooling);const damage=Math.max(0,Math.round(pending.damage*mult*armor));pending.outcome=pending.key==='guard'||pending.key==='dodge'?'defense':reason.startsWith('Black Shield')?'blocked':reason==='Fuera de alcance'?'missed':damage>0?'hit':'missed';pending.resolvedAt=performance.now();pending.actualDamage=damage;if(damage>0)observedHits[pending.key]=(observedHits[pending.key]||0)+1;metal=Math.max(0,metal-damage);if(damage>0&&pending.key!=='guard'&&pending.key!=='dodge'&&!empowered){combo++;if(combo>=4){phantom=3;combo=0;}}else if(!damage)combo=0;history.push(names[pending.key]+' · '+reason+' · '+damage+' HP a Metal');render();},
  hurt(amount,label){if(mode!=='live'||!started||hp<=0||metal<=0)return;hp=Math.max(0,hp-amount);if(amount>0)combo=0;history.push('Metal Sonic: '+label+' · '+amount+' HP a Sonic');render();}
 };
 function play(k){if(mode==='live'&&!started){$('error').textContent='Pulsa Jugar para iniciar el duelo.';return;}if(!keys.includes(k)||hp<=0||metal<=0){$('error').textContent='Entrada inválida: selecciona un movimiento permitido en un combate activo. No hay sugerencia nueva.';$('suggest').textContent='Sin sugerencia';$('why').textContent='La entrada fue rechazada; la memoria no cambió.';return} if(turn&&performance.now()-flash<duration)return;if(mode==='live'&&pending&&!pending.done)window.liveCombat.strike(0,'Fuera de alcance'); $('error').textContent='';const f=forecast();prediction=f.key;predictionConfidence=f.confidence;predictionSource=f.source;let matched=prediction===k;if(mode==='live'){if(matched)correctPredictions++;learnMove(k);}duration=attackDuration[k]||850;empowered=phantom>0&&k!=='guard'&&k!=='dodge';let damage=attackDamage[k];if(empowered){damage=Math.round(damage*1.35);phantom--;}if(mode==='lab'&&k!=='guard'&&k!=='dodge'&&!empowered){combo=matched?0:combo+1;if(combo>=4){phantom=3;combo=0;}}if(mode==='live'){started=true;pending={key:k,damage,done:false};counts[k]++;turn++;last=k;flash=performance.now();history.push('Sonic inicia '+names[k]+' · predicción previa: '+(prediction?names[prediction]:'ninguna'));render();return;}let received= k==='guard'?3:k==='dodge'?5:10;if(matched){damage=Math.max(1,Math.floor(damage*.35));received+=12}metal=Math.max(0,metal-damage);if(metal>0)hp=Math.max(0,hp-received);counts[k]++;turn++;last=k;flash=performance.now();history.push('Turno '+turn+': Sonic usa '+names[k]+' · Metal: '+(prediction?counter[prediction]:'Ataque básico')+' · '+(matched?'Predicción acertada':'Patrón no anticipado')+' · daño a Metal '+damage+' / Sonic '+(metal>0?received:0));render()}
@@ -498,7 +498,7 @@ const bindings={j:'homing',k:'spin',l:'boost',u:'guard',i:'dodge','1':'combo','2
 window.addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.altKey||e.metaKey||['INPUT','SELECT','TEXTAREA','BUTTON'].includes(e.target.tagName))return;const key=bindings[e.key.toLowerCase()];if(key){e.preventDefault();document.querySelector('[data-move="'+key+'"]')?.click()}});
 
 // Independent real-time AI: no access to future player input. Reaction is delayed and moves have windup/recovery.
-const rival={v:new T.Vector3(),aim:new T.Vector3(),heading:-Math.PI/2,action:null,time:0,cool:3.0,decision:0,observed:-1,reaction:0,serial:0,side:1,last:'',guard:false,hit:false,projectiles:[],hurtUntil:0,heat:0,overheat:0,defenseCool:0,defenseTried:false,blockFlash:0,studyTime:0,sampleTime:0,profile:{fast:0,air:0,far:0,orbit:0},results:{},chosenContext:'',attackHit:false,learnedTurn:-1,blocked:0,attempts:0,defendHistory:{},strikeMask:0,dashDir:new T.Vector3(),plasmaFired:0,dashSlip:0,dashBank:0,dashActive:false,dashWall:0,observations:0,feedbackCount:0,defenseRecord:null,anticipationTurn:-1,anticipated:0,policy:{},motion:null};
+const rival={v:new T.Vector3(),aim:new T.Vector3(),heading:-Math.PI/2,action:null,time:0,cool:3.0,decision:0,observed:-1,reaction:0,serial:0,side:1,last:'',guard:false,hit:false,projectiles:[],hurtUntil:0,heat:0,overheat:0,defenseCool:0,defenseTried:false,blockFlash:0,studyTime:0,sampleTime:0,profile:{fast:0,air:0,far:0,orbit:0},results:{},chosenContext:'',attackHit:false,learnedTurn:-1,blocked:0,attempts:0,defendHistory:{},strikeMask:0,dashDir:new T.Vector3(),plasmaFired:0,dashSlip:0,dashBank:0,dashActive:false,dashWall:0,observations:0,feedbackCount:0,defenseRecord:null,anticipationTurn:-1,anticipated:0,policy:{},motion:null,counterMemory:{},counterTrial:null,counterTurn:-1,counterCount:0,counterSuccess:0,tactic:'observando',lastCounterAt:-Infinity};
 const rivalMoves={overdrive:{name:'Maximum Overdrive',duration:3.70,wind:.62,hit:3.12,damage:24},plasma:{name:'Plasma Pulse',duration:1.7,wind:.62,hit:1.35,damage:8},spark:{name:'Ring Spark Field',duration:1.65,wind:.65,hit:1.40,damage:20},melee:{name:'Combo metálico',duration:1.35,wind:.38,hit:1.12,damage:8},shield:{name:'Black Shield',duration:1.35,wind:.035,hit:1.26,damage:0},evade:{name:'Esquiva',duration:.55,wind:.08,hit:.42,damage:0}};
 const rivalHUD=document.getElementById('metalState'),arenaInfo=document.getElementById('arenaInfo');
 const heatHUD=document.getElementById('heatHUD'),heatMeter=document.getElementById('heatMeter'),heatText=document.getElementById('heatText');
@@ -526,7 +526,7 @@ function coolingFX(t){heatGlow.visible=true;heatGlow.position.copy(metal.positio
  heatSparks.forEach((o,i)=>{const p=(t*1.4+i/6)%1,angle=i*2.399;o.visible=p<.62;o.position.copy(metal.position).add(new T.Vector3(Math.cos(angle)*(.7+p*.9),1.3+Math.sin(p*Math.PI)*1.1,Math.sin(angle)*(.7+p*.9)));o.material.opacity=1-p;});
 }
 rivalCharge.visible=rivalShield.visible=rivalSpark.visible=false;
-function resetRival(){rival.v.set(0,0,0);rival.action=null;rival.time=0;rival.cool=3.0;rival.decision=0;rival.observed=-1;rival.reaction=0;rival.guard=false;rival.hit=false;rival.last='';rival.heading=-Math.PI/2;rival.hurtUntil=0;rival.heat=0;rival.overheat=0;rival.defenseCool=0;rival.defenseTried=false;rival.blockFlash=0;rival.studyTime=0;rival.sampleTime=0;rival.profile={fast:0,air:0,far:0,orbit:0};rival.results={};rival.chosenContext='';rival.attackHit=false;rival.learnedTurn=-1;rival.blocked=0;rival.attempts=0;rival.defendHistory={};rival.strikeMask=0;rival.dashDir.set(0,0,0);rival.plasmaFired=0;rival.dashSlip=0;rival.dashBank=0;rival.dashActive=false;rival.dashWall=0;rival.observations=0;rival.feedbackCount=0;rival.defenseRecord=null;rival.anticipationTurn=-1;rival.anticipated=0;rival.policy={};rival.motion=null;clearDashTrail();clearHeatFX();showHeat(window.arenaState().mode==='live');plasmaPool.forEach(p=>{p.life=0;p.o.visible=false});}
+function resetRival(){rival.v.set(0,0,0);rival.action=null;rival.time=0;rival.cool=3.0;rival.decision=0;rival.observed=-1;rival.reaction=0;rival.guard=false;rival.hit=false;rival.last='';rival.heading=-Math.PI/2;rival.hurtUntil=0;rival.heat=0;rival.overheat=0;rival.defenseCool=0;rival.defenseTried=false;rival.blockFlash=0;rival.studyTime=0;rival.sampleTime=0;rival.profile={fast:0,air:0,far:0,orbit:0};rival.results={};rival.chosenContext='';rival.attackHit=false;rival.learnedTurn=-1;rival.blocked=0;rival.attempts=0;rival.defendHistory={};rival.strikeMask=0;rival.dashDir.set(0,0,0);rival.plasmaFired=0;rival.dashSlip=0;rival.dashBank=0;rival.dashActive=false;rival.dashWall=0;rival.observations=0;rival.feedbackCount=0;rival.defenseRecord=null;rival.anticipationTurn=-1;rival.anticipated=0;rival.policy={};rival.motion=null;rival.counterMemory={};rival.counterTrial=null;rival.counterTurn=-1;rival.counterCount=0;rival.counterSuccess=0;rival.tactic='observando';rival.lastCounterAt=-Infinity;clearDashTrail();clearHeatFX();showHeat(window.arenaState().mode==='live');plasmaPool.forEach(p=>{p.life=0;p.o.visible=false});}
 document.getElementById('reset').addEventListener('click',resetRival);
 function startRivalAction(kind,target){if(rival.overheat>0)return;rival.heat=heatAfterAttack(rival.heat,kind);if(kind==='shield'||kind==='evade')rival.defenseCool=1.65;if(kind==='shield'){plasmaPool.forEach(p=>{p.life=0;p.o.visible=false});}rival.action=kind;rival.time=0;rival.strikeMask=0;rival.plasmaFired=0;rival.dashDir.set(0,0,0);rival.dashSlip=0;rival.dashBank=0;rival.dashActive=false;rival.dashWall=0;rival.attackHit=false;rival.serial++;rival.hit=false;rival.last=kind;rival.aim.copy(target);rival.side=Math.random()<.5?-1:1;}
 function rivalContext(dist,fast,air){return air?'air':fast?'fast':dist<5?'close':dist>13?'far':'mid';}
@@ -563,6 +563,54 @@ function finishDefense(success){const rec=rival.defenseRecord;if(!rec)return;con
 function chooseDefense(key,ranged){const shield=defenseScore(key,'shield')+(ranged?.18:.08),evade=defenseScore(key,'evade')+(ranged?0:.04);const exploration=.12;return Math.random()<exploration?(Math.random()<.5?'shield':'evade'):shield>=evade?'shield':'evade';}
 function beginDefense(kind,key,flat,anticipatory=false){if(rival.defenseRecord)finishDefense(false);rival.defenseRecord={key,kind,anticipatory,turn:rival.observed};rival.attempts++;startRivalAction(kind,flat);}
 
+// Recovery-aware counterattack policy. Learn by player move, outcome and distance.
+function counterContext(key,outcome,dist){return key+'|'+outcome+'|'+(dist<6?'cerca':dist<15?'media':'lejos');}
+function counterValue(memory,ctx,kind){const v=memory[ctx]?.[kind];return v?(.5*(v.wins+1)/(v.n+2)+.5*v.quality):.5;}
+function updateCounterMemory(memory,ctx,kind,dealt,taken){
+ const row=memory[ctx]??={},stat=row[kind]??={n:0,wins:0,quality:.5};
+ const success=dealt>=5&&dealt>taken;const reward=Math.max(0,Math.min(1,.5+(dealt-taken)/40));
+ stat.n++;if(success)stat.wins++;stat.quality+=(reward-stat.quality)*.32;return success;
+}
+function counterDecision({key,outcome,dist,height,speed,radial,heat,hp,metalHp,remaining,forecast,cadence,since,memory}){
+ if(outcome==='defense')return {kind:null,reason:'espera la defensa'};
+ if(!['blocked','missed','hit'].includes(outcome))return {kind:null,reason:'observa el impacto'};
+ if(height>3.5&&dist<6)return {kind:null,reason:'espera el aterrizaje'};
+ const ctx=counterContext(key,outcome,dist);
+ const imminent=cadence?.n>=2&&forecast?.confidence>.50&&cadence.mean-since<.52&&cadence.mean-since>-.15;
+ const nextGuard=imminent&&['guard','dodge'].includes(forecast.key);
+ if(nextGuard)return {kind:null,reason:'anticipa defensa o esquiva'};
+ if(heat>=87&&hp>12)return {kind:null,reason:'evita sobrecalentarse'};
+ if(metalHp<=20&&imminent&&forecast.key!=='guard'&&forecast.key!=='dodge')return {kind:null,reason:'protege su blindaje'};
+ const opening={blocked:.30,missed:.24,hit:.08}[outcome];
+ const exposed=remaining>.20?.14:0;
+ const dangerous=imminent?.20:0;
+ const reach={melee:dist<=6.8&&height<2.5?.84:dist<=9&&radial<0&&height<2.5?.48:0,spark:dist<=7.5&&height<2.5?.72:0,plasma:dist>=6&&dist<=29?.68:height>=2&&dist<=24?.57:0,overdrive:dist>=11&&dist<=34&&height<2.8&&(radial>3||speed>15)?.74:0};
+ const candidates=Object.keys(reach).filter(k=>reach[k]>0).map(kind=>{
+  const cost=kind==='overdrive'?44.5:HEAT_COST[kind],risk=Math.max(0,(heat+cost-75)/25)*.38;
+  const timing=kind==='melee'&&remaining>.16?.10:kind==='overdrive'&&remaining<.1?-.12:0;
+  const learned=(counterValue(memory,ctx,kind)-.5)*.85;
+  const score=reach[kind]+opening+exposed+timing+learned-risk-dangerous+(hp<=24?.15:0);
+  return {kind,score,ctx};
+ }).sort((a,b)=>b.score-a.score);
+ const best=candidates[0];
+ if(!best)return {kind:null,reason:'fuera de alcance'};
+ if(best.score<.82)return {kind:null,reason:'espera una apertura mejor'};
+ return {...best,reason:'contraataque tras '+(outcome==='blocked'?'bloqueo':outcome==='missed'?'fallo':'impacto')};
+}
+function finishCounter(){
+ const rec=rival.counterTrial;if(!rec)return;
+ const taken=Math.max(0,rec.metalStart-window.arenaState().metal);
+ if(updateCounterMemory(rival.counterMemory,rec.ctx,rec.kind,rec.dealt,taken))rival.counterSuccess++;
+ rival.feedbackCount++;rival.counterTrial=null;
+}
+function recordCounterDamage(serial,damage){const rec=rival.counterTrial;if(rec&&rec.serial===serial)rec.dealt+=damage;}
+function beginCounter(plan,s,target,now){
+ rival.counterTurn=s.turn;rival.lastCounterAt=now;rival.counterCount++;
+ rival.chosenContext=rivalContext(target.distanceTo(enemyPos),rival.motion?.velocity.length()>16,target.y>2);
+ startRivalAction(plan.kind,target);
+ rival.counterTrial={ctx:plan.ctx,kind:plan.kind,serial:rival.serial,dealt:0,metalStart:s.metal,deadline:now+(rivalMoves[plan.kind].duration+(plan.kind==='plasma'?1.75:.15))*1000};
+ rival.tactic=plan.reason;
+}
 function chooseRival(dist,s,fast,air){
  const ctx=rivalContext(dist,fast,air);rival.chosenContext=ctx;
  const base=ctx==='close'?{melee:1.2,spark:1.15,overdrive:.45,plasma:.3}:ctx==='far'||ctx==='fast'?{melee:.1,spark:.2,overdrive:1.2,plasma:1}:ctx==='air'?{melee:.1,spark:.3,overdrive:.65,plasma:1.25}:{melee:.65,spark:.8,overdrive:1,plasma:.9};
@@ -577,10 +625,11 @@ function updateRival(dt,s,target,playerVelocity,acting,phase,airborne){
  if(!active){clearDashTrail();rival.dashBank=0;rival.v.set(0,0,0);rival.action=null;for(const p of plasmaPool){p.life=0;p.o.visible=false;}rivalHUD.textContent='Metal Sonic: '+(live?'preparado':'modo de pruebas');return 'hover';}
  const flat=new T.Vector3(target.x,0,target.z),delta=flat.clone().sub(enemyPos),dist=delta.length(),dir=delta.clone().normalize(),side=new T.Vector3(-dir.z,0,dir.x);
  const motion=readMovement(dt,target,enemyPos,airborne||target.y>1.2,acting);playerVelocity=motion.velocity;
+ const now=performance.now();if(rival.counterTrial&&now>=rival.counterTrial.deadline)finishCounter();
  rival.studyTime+=dt;rival.sampleTime+=dt;if(rival.sampleTime>=.25){const w=1-Math.exp(-rival.sampleTime/7),pv=playerVelocity.length();const sample={fast:pv>16?1:0,air:airborne?1:0,far:dist>13?1:0,orbit:pv>4&&Math.abs(playerVelocity.dot(dir)/pv)<.45?1:0};for(const k in sample)rival.profile[k]+=(sample[k]-rival.profile[k])*w;rival.observations++;rival.sampleTime=0;}const mastery=evidenceMastery();rival.cool=Math.max(0,rival.cool-dt);rival.reaction=Math.max(0,rival.reaction-dt);rival.defenseCool=Math.max(0,rival.defenseCool-dt);rival.blockFlash=Math.max(0,rival.blockFlash-dt);
  // Overheat is a mandatory recovery window: no attacks, shields or evasions.
  if(rival.overheat>0){
-  if(rival.defenseRecord)finishDefense(false);clearDashTrail();rival.dashBank=0;rival.overheat=Math.max(0,rival.overheat-dt);rival.heat=100*rival.overheat/COOLING_TIME;
+  if(rival.counterTrial)finishCounter();rival.tactic='enfriando';if(rival.defenseRecord)finishDefense(false);clearDashTrail();rival.dashBank=0;rival.overheat=Math.max(0,rival.overheat-dt);rival.heat=100*rival.overheat/COOLING_TIME;
   rival.v.set(0,0,0);rival.action=null;metal.position.copy(enemyPos);metal.position.y=.06;
   metal.rotation.y=rival.heading;plasmaPool.forEach(p=>{p.life=0;p.o.visible=false});
   coolingFX(performance.now()/1000);showHeat(live);
@@ -588,7 +637,7 @@ function updateRival(dt,s,target,playerVelocity,acting,phase,airborne){
   if(rival.overheat<=0){rival.heat=0;rival.cool=1.5;rival.defenseCool=1.5;}
   return 'overheat';
  }
- if(rival.observed!==s.turn){rival.observed=s.turn;rival.reaction=.21-.10*mastery+Math.random()*.10;rival.defenseTried=false;if(rival.defenseRecord?.anticipatory&&rival.defenseRecord.turn!==s.turn){rival.defenseRecord.key=s.last;rival.defenseRecord.turn=s.turn;}}
+ if(rival.observed!==s.turn){rival.tactic='leyendo ataque';rival.observed=s.turn;rival.reaction=.21-.10*mastery+Math.random()*.10;rival.defenseTried=false;if(rival.defenseRecord?.anticipatory&&rival.defenseRecord.turn!==s.turn){rival.defenseRecord.key=s.last;rival.defenseRecord.turn=s.turn;}}
  // Defensive decisions use prior prediction, observed animation, and feedback from past blocks.
  const predictedThreat=s.nextForecast?.confidence>.55&&s.nextForecast.key!=='guard'&&s.nextForecast.key!=='dodge';
  const inWindup=rival.action&&HEAT_COST[rival.action]&&rival.time<rivalMoves[rival.action].wind*.72;
@@ -596,15 +645,27 @@ function updateRival(dt,s,target,playerVelocity,acting,phase,airborne){
   const ranged=['boom','shot','cross'].includes(s.last),known=s.prediction===s.last;
   const stats=rival.defendHistory[s.last]||{tries:0,blocks:0};const familiarity=Math.min(.16,stats.tries*.045);
   rival.defenseTried=true;const approaching=motion.velocity.dot(dir)<-5;const chance=Math.min(.94,(known?.76:.48)+mastery*.12+familiarity+(known?s.predictionConfidence*.10:0)+(approaching?.07:0));
-  if(Math.random()<chance){if(inWindup)learnResult(rival.action,rival.chosenContext,false);const row=rival.defendHistory[s.last]??={tries:0,blocks:0};row.tries++;beginDefense(chooseDefense(s.last,ranged),s.last,flat);}
+  if(Math.random()<chance){if(inWindup){learnResult(rival.action,rival.chosenContext,false);if(rival.counterTrial?.serial===rival.serial)finishCounter();}const row=rival.defendHistory[s.last]??={tries:0,blocks:0};row.tries++;beginDefense(chooseDefense(s.last,ranged),s.last,flat);}
  }
+ // Evaluate the real attack result before committing to a counter. A single opportunity per Sonic action.
+ const pending=s.pending,offensive=pending&&!['guard','dodge'].includes(s.last),resolved=offensive&&pending.done&&pending.outcome;
+ const recoveryEnd=s.flash+s.duration+650;
+ const counterWindow=resolved&&now>=pending.resolvedAt+85&&now<=recoveryEnd&&rival.counterTurn!==s.turn;
+ const tacticalHold=offensive&&(!pending.done||counterWindow)&&rival.counterTurn!==s.turn;
+ if(counterWindow&&!rival.counterTrial&&now-rival.lastCounterAt>=1250){
+  const plan=counterDecision({key:s.last,outcome:pending.outcome,dist,height:target.y,speed:motion.velocity.length(),radial:-motion.velocity.dot(dir),heat:rival.heat,hp:s.hp,metalHp:s.metal,remaining:Math.max(0,(s.flash+s.duration-now)/1000),forecast:s.nextForecast,cadence:s.cadence,since:(now-s.lastActionAt)/1000,memory:rival.counterMemory});
+  rival.tactic=plan.reason;
+  const finishedGuard=rival.action==='shield'&&pending.outcome==='blocked'&&rival.time>=.18;
+  const ready=!rival.action&&rival.cool<=.65;
+  if(plan.kind&&(finishedGuard||ready)){if(finishedGuard&&rival.defenseRecord)finishDefense(true);beginCounter(plan,s,movementLead(motion,flat,enemyPos,.18),now);}
+ }else if(tacticalHold&&!resolved)rival.tactic='espera que termine el golpe';
  // Predictive shield: use the learned interval before the next action is pressed.
  const since=(performance.now()-s.lastActionAt)/1000,expected=s.nextForecast?.key;
  if(!rival.action&&!acting&&rival.defenseCool<=0&&s.cadence?.n>=2&&predictedThreat&&rival.anticipationTurn!==s.turn&&since>=Math.max(.12,s.cadence.mean-.28)&&since<=s.cadence.mean+.25&&dist<24){
   rival.anticipationTurn=s.turn;
   if(Math.random()<Math.min(.85,s.nextForecast.confidence*(.55+mastery*.45))){rival.anticipated++;beginDefense('shield',expected,flat,true);}
  }
- if(!rival.action&&rival.cool<=0){
+ if(!rival.action&&rival.cool<=0&&!tacticalHold){
   if(acting&&s.pending&&!s.pending.done&&predictedThreat&&rival.defenseCool<=0&&rival.reaction>0){rival.cool=.10;}
   else {const kind=chooseRival(dist,s,playerVelocity.length()>16,airborne||target.y>2);startRivalAction(kind,movementLead(motion,flat,enemyPos,.24));}
  }
@@ -641,10 +702,10 @@ function updateRival(dt,s,target,playerVelocity,acting,phase,airborne){
  else if(kind==='plasma'){desired.copy(dir).multiplyScalar(dist<7?-9:dist>22?12:0);height=1.25;}
  rival.guard=kind==='shield'&&rival.time>=c.wind&&rival.time<=c.hit;
  const playerProtected=acting&&((s.last==='guard')||(s.last==='dodge'&&phase>.12&&phase<.86));
- const deal=(amount,label)=>{const damage=playerProtected?s.last==='guard'?Math.ceil(amount*.2):0:amount;rival.attackHit=rival.attackHit||damage>0;window.liveCombat.hurt(damage,label);};
+ const deal=(amount,label)=>{const damage=playerProtected?s.last==='guard'?Math.ceil(amount*.2):0:amount;rival.attackHit=rival.attackHit||damage>0;recordCounterDamage(rival.serial,damage);window.liveCombat.hurt(damage,label);};
  if(kind==='plasma'&&attacking&&rival.plasmaFired<3&&rival.time>=c.wind+rival.plasmaFired*.22){
   const projectile=plasmaPool.find(p=>p.life<=0);rival.plasmaFired++;
-  if(projectile){projectile.o.position.copy(enemyPos).add(new T.Vector3(0,height+1.4,0));const lead=movementLead(motion,target,enemyPos,Math.min(.38,dist/85)).add(new T.Vector3(0,1.25,0));lead.addScaledVector(side,(rival.plasmaFired-2)*.65);projectile.v.copy(lead.sub(projectile.o.position).normalize()).multiplyScalar(30);projectile.life=1.7;projectile.context=rival.chosenContext;projectile.o.visible=true;}
+  if(projectile){projectile.o.position.copy(enemyPos).add(new T.Vector3(0,height+1.4,0));const lead=movementLead(motion,target,enemyPos,Math.min(.38,dist/85)).add(new T.Vector3(0,1.25,0));lead.addScaledVector(side,(rival.plasmaFired-2)*.65);projectile.v.copy(lead.sub(projectile.o.position).normalize()).multiplyScalar(30);projectile.life=1.7;projectile.context=rival.chosenContext;projectile.serial=rival.serial;projectile.o.visible=true;}
  }
  if(kind==='melee'&&attacking){
   for(let i=0;i<3;i++){const at=c.wind+i*.23;if(!(rival.strikeMask&(1<<i))&&rival.time>=at&&rival.time<at+.18&&dist<4.2&&Math.abs(target.y-height)<2.5){rival.strikeMask|=1<<i;deal(c.damage+(i===2?3:0),c.name+' '+(i+1));}}
@@ -654,14 +715,14 @@ function updateRival(dt,s,target,playerVelocity,acting,phase,airborne){
   if(dist<range&&Math.abs(target.y-height)<(kind==='spark'?2.5:2.8)){rival.hit=true;deal(c.damage,c.name);}
  }
  rivalHUD.textContent='Metal Sonic: '+c.name+(attacking?'':' · preparando');
- if(rival.time>=c.duration||(kind==='overdrive'&&rival.heat>=100)){if(kind==='shield'||kind==='evade'){if(rival.defenseRecord)finishDefense(false);}if(kind!=='plasma')learnResult(kind,rival.chosenContext,rival.attackHit);rival.action=null;rival.cool=kind==='shield'&&rival.blockFlash>0?1.1:Math.max(1.3,1.85-mastery*.35)+Math.random()*.7+(kind==='overdrive'?.35:0);if(HEAT_COST[kind]&&rival.heat>=100){rival.overheat=COOLING_TIME;rival.dashActive=false;rival.dashBank=0;clearDashTrail();rival.v.set(0,0,0);plasmaPool.forEach(p=>{p.life=0;p.o.visible=false});}}
+ if(rival.time>=c.duration||(kind==='overdrive'&&rival.heat>=100)){if(kind==='shield'||kind==='evade'){if(rival.defenseRecord)finishDefense(false);}if(kind!=='plasma')learnResult(kind,rival.chosenContext,rival.attackHit);if(kind!=='plasma'&&rival.counterTrial?.serial===rival.serial)finishCounter();rival.action=null;rival.cool=kind==='shield'&&rival.blockFlash>0?1.1:Math.max(1.3,1.85-mastery*.35)+Math.random()*.7+(kind==='overdrive'?.35:0);if(HEAT_COST[kind]&&rival.heat>=100){rival.overheat=COOLING_TIME;rival.dashActive=false;rival.dashBank=0;clearDashTrail();rival.v.set(0,0,0);plasmaPool.forEach(p=>{p.life=0;p.o.visible=false});}}
  }else{
  rival.decision-=dt;if(rival.decision<=0){rival.decision=.45+Math.random()*.4;if(Math.random()<.28)rival.side*=-1;}
  const lead=movementLead(motion,flat,enemyPos,Math.min(.38+mastery*.18,dist/70)).sub(enemyPos).normalize();
  if(dist>9){desired.copy(lead).multiplyScalar(Math.min(34,13+dist*.7));state='chase';}
  else if(dist<3.2){desired.copy(dir).multiplyScalar(-11);state='evade';}
  else{desired.copy(side).multiplyScalar((motion.confidence>.45&&motion.forecast.startsWith('rodeo')?(motion.forecast==='rodeo izquierda'?-1:1):rival.side)*10).addScaledVector(dir,(dist-6)*2.6);state='chase';}
- rivalHUD.textContent='Metal Sonic: '+(dist>9?'persiguiendo':dist<3.2?'replegándose':'buscando apertura');
+ rivalHUD.textContent='Metal Sonic: '+(tacticalHold?rival.tactic:dist>9?'persiguiendo':dist<3.2?'replegándose':'buscando apertura');
  }
  rival.v.lerp(desired,1-Math.exp(-dt*(rival.dashActive?3.4:rival.action==='overdrive'?6:rival.action?11:5)));
  enemyPos.addScaledVector(rival.v,dt);if(enemyPos.length()>41){enemyPos.setLength(41);const n=enemyPos.clone().normalize(),v=rival.v.dot(n);if(v>0){rival.v.addScaledVector(n,-v);if(rival.dashActive){rival.dashSlip=1;rival.dashWall=.25;}}}
@@ -673,7 +734,7 @@ function updateRival(dt,s,target,playerVelocity,acting,phase,airborne){
  rivalShield.visible=rival.guard;rivalShield.position.copy(metal.position).add(new T.Vector3(0,1.5,0));rivalShield.scale.setScalar(1+rival.blockFlash*.6);rivalShield.material.color.set(rival.blockFlash>0?0xb88bff:0x4d2370);
  rivalSpark.visible=rival.action==='spark'&&rival.time>.4;rivalSpark.position.copy(metal.position);rivalSpark.position.y=.4;rivalSpark.scale.setScalar(rival.time<.65?1.2+Math.sin(rival.time*16)*.2:Math.min(8,2+(rival.time-.65)*12));
  for(const projectile of plasmaPool){if(projectile.life<=0)continue;projectile.life-=dt;const before=projectile.o.position.clone();projectile.o.position.addScaledVector(projectile.v,dt);const center=target.clone().add(new T.Vector3(0,1.4,0));const line=projectile.o.position.clone().sub(before),u=T.MathUtils.clamp(center.clone().sub(before).dot(line)/Math.max(.0001,line.lengthSq()),0,1);
- if(before.addScaledVector(line,u).distanceTo(center)<1.25){const protectedNow=acting&&s.last==='guard';const dodging=acting&&s.last==='dodge'&&phase>.12&&phase<.86;window.liveCombat.hurt(dodging?0:protectedNow?2:rivalMoves.plasma.damage,'Plasma Pulse');learnResult('plasma',projectile.context,!dodging);projectile.context=null;projectile.life=0;}
+ if(before.addScaledVector(line,u).distanceTo(center)<1.25){const protectedNow=acting&&s.last==='guard';const dodging=acting&&s.last==='dodge'&&phase>.12&&phase<.86;const damage=dodging?0:protectedNow?2:rivalMoves.plasma.damage;recordCounterDamage(projectile.serial,damage);window.liveCombat.hurt(damage,'Plasma Pulse');learnResult('plasma',projectile.context,!dodging);projectile.context=null;projectile.life=0;}
  if(projectile.life<=0||Math.hypot(projectile.o.position.x,projectile.o.position.z)>43){if(projectile.context)learnResult('plasma',projectile.context,false);projectile.context=null;projectile.life=0;projectile.o.visible=false;}
  }
  return state;
@@ -765,11 +826,11 @@ if(acting&&s.mode==='live'){
  if(k==='cyloop'&&velocity.lengthSq()>1)sonic.rotation.y=Math.atan2(velocity.x,velocity.z);
  heading=attackFacing;momentum=Math.min(24,velocity.length());
 }
-const liveMetalState=updateRival(dt,s,sonic.position,velocity,acting,phase,airborne);arenaInfo.textContent=rivalHUD.textContent+' · '+speed.toFixed(0)+' u/s'+(s.mode==='live'&&s.started?' · Adaptación '+Math.round(evidenceMastery()*100)+'% · Bloqueos '+rival.blocked+' · Anticipaciones '+rival.anticipated+(rival.motion?' · Lee: '+rival.motion.forecast:''):'')+(s.phantom?' · PHANTOM RUSH':'');
+const liveMetalState=updateRival(dt,s,sonic.position,velocity,acting,phase,airborne);arenaInfo.textContent=rivalHUD.textContent+' · '+speed.toFixed(0)+' u/s'+(s.mode==='live'&&s.started?' · Adaptación '+Math.round(evidenceMastery()*100)+'% · Bloqueos '+rival.blocked+' · Anticipaciones '+rival.anticipated+' · Contraataques '+rival.counterSuccess+'/'+rival.counterCount+' · '+rival.tactic+(rival.motion?' · Lee: '+rival.motion.forecast:''):'')+(s.phantom?' · PHANTOM RUSH':'');
 if(s.mode==='live'&&s.started&&s.pending&&!s.pending.done&&s.hp>0&&s.metal>0){
  const gap=Math.hypot(sonic.position.x-metal.position.x,sonic.position.z-metal.position.z),ranged=['boom','shot','cross'].includes(s.last),defensive=['guard','dodge'].includes(s.last),hitPhase=({homing:.53,spin:.32,boost:.23,combo:.28,boom:.38,wild:.24,shot:.40,cyclone:.27,loop:.55,cross:.29,stomp:.72,cyloop:.64})[s.last]??.43;
  if(defensive&&phase>=.5)window.liveCombat.strike(0,'Maniobra defensiva');
- else if(phase>=hitPhase&&(gap<(ranged?28:s.last==='cyloop'?7:4.6))&&(ranged||s.last==='cyloop'||Math.abs(sonic.position.y-metal.position.y)<(s.last==='cyclone'||s.last==='loop'?4:3))){if(rival.guard){rival.blockFlash=.3;rival.blocked++;if(rival.defenseRecord)finishDefense(true);const stat=rival.defendHistory[s.last]??={tries:0,blocks:0};stat.blocks++;window.liveCombat.strike(0,'Black Shield · bloqueo completo, sin daño reflejado');}else {if(liveMetalState==='evade'&&rival.defenseRecord)finishDefense(false);window.liveCombat.strike(liveMetalState==='evade'?.35:1,liveMetalState==='evade'?'Esquiva parcial':liveMetalState==='overheat'?'Impacto durante enfriamiento':'Impacto con blindaje',liveMetalState==='overheat');}}
+ else if(!defensive&&phase>=hitPhase&&(gap<(ranged?28:s.last==='cyloop'?7:4.6))&&(ranged||s.last==='cyloop'||Math.abs(sonic.position.y-metal.position.y)<(s.last==='cyclone'||s.last==='loop'?4:3))){if(rival.guard){rival.blockFlash=.3;rival.blocked++;if(rival.defenseRecord)finishDefense(true);const stat=rival.defendHistory[s.last]??={tries:0,blocks:0};stat.blocks++;window.liveCombat.strike(0,'Black Shield · bloqueo completo, sin daño reflejado');}else {if(liveMetalState==='evade'&&rival.defenseRecord)finishDefense(false);window.liveCombat.strike(liveMetalState==='evade'?.35:1,liveMetalState==='evade'?'Esquiva parcial':liveMetalState==='overheat'?'Impacto durante enfriamiento':'Impacto con blindaje',liveMetalState==='overheat');}}
  else if(phase>=.98){if(liveMetalState==='evade'&&rival.defenseRecord)finishDefense(true);window.liveCombat.strike(0,'Fuera de alcance');}
 }
 sonic.visible=s.hp>0||acting||s.turn>0;metal.visible=s.metal>0||acting||s.turn>0;
